@@ -1,0 +1,2 @@
+split,model,decision_threshold,n_beats,n_subjects,n_abnormal,accuracy,balanced_accuracy,macro_f1,abnormal_precision,abnormal_recall,abnormal_f1,roc_auc,pr_auc
+test,ros_random_forest,0.39499999999999996,18473,8,1097,0.8652086829426731,0.9151120385665913,0.6921198155349522,0.3024113475177305,0.9717411121239745,0.46127217654694935,0.9628435831188694,0.6401491026803878
