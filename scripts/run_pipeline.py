@@ -135,7 +135,9 @@ def main() -> None:
         )
 
     print("[complete] results written to", args.results_dir)
-    print(json.dumps(summary["test"], indent=2))
+    print("selected model:", summary["selected_model"])
+    print("deployment threshold:", round(float(summary["deployment_threshold"]), 3))
+    print(json.dumps(summary["cross_validation"], indent=2))
 
 
 if __name__ == "__main__":

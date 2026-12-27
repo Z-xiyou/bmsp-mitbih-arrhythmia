@@ -134,6 +134,51 @@ def _rr_features(samples: np.ndarray) -> dict[str, np.ndarray]:
     }
 
 
+def _template_similarity_features(
+    segments: np.ndarray,
+) -> dict[str, np.ndarray]:
+    """Compare every beat with the record's unlabeled median beat template."""
+    features: dict[str, np.ndarray] = {}
+    for lead_index, lead_name in enumerate(("lead1", "lead2")):
+        if lead_index >= segments.shape[2]:
+            break
+        values = segments[:, :, lead_index]
+        template = np.median(values, axis=0)
+        centered_values = values - np.mean(values, axis=1, keepdims=True)
+        centered_template = template - np.mean(template)
+        numerator = np.sum(centered_values * centered_template, axis=1)
+        denominator = np.sqrt(
+            np.sum(centered_values**2, axis=1)
+            * np.sum(centered_template**2)
+        )
+        features[f"{lead_name}_template_correlation"] = numerator / (
+            denominator + 1e-12
+        )
+        features[f"{lead_name}_template_rmse"] = np.sqrt(
+            np.mean((values - template) ** 2, axis=1)
+        )
+        features[f"{lead_name}_template_mae"] = np.mean(
+            np.abs(values - template), axis=1
+        )
+    return features
+
+
+def _record_relative_features(features: pd.DataFrame) -> pd.DataFrame:
+    """Express every beat feature relative to its own recording.
+
+    Medians and MADs are computed independently for each ECG record without
+    using annotations or labels. This is intended for offline, record-level
+    analysis in which all beats from the recording are available together.
+    """
+    medians = features.median(axis=0)
+    deviations = (features - medians).abs().median(axis=0)
+    scales = 1.4826 * deviations
+    scales = scales.where(scales > 1e-9, 1.0)
+    relative = (features - medians) / scales
+    relative.columns = [f"{column}__record_z" for column in features.columns]
+    return relative
+
+
 def extract_record_features(record: BeatRecord) -> pd.DataFrame:
     """Filter ECG and return one interpretable feature row per annotated beat."""
     sampling_rate = record.sampling_rate
@@ -144,7 +189,6 @@ def extract_record_features(record: BeatRecord) -> pd.DataFrame:
     if valid.sum() < 5:
         return pd.DataFrame()
 
-    beat_indices = np.flatnonzero(valid)
     anchors = record.samples[valid]
     filtered = bandpass_filter(record.signal, sampling_rate)
     filtered = robust_record_normalization(filtered)
@@ -152,10 +196,13 @@ def extract_record_features(record: BeatRecord) -> pd.DataFrame:
     segments = filtered[anchors[:, None] + offsets[None, :], :]
 
     values = _scalar_beat_features(segments, sampling_rate)
+    values.update(_template_similarity_features(segments))
     rr_values = _rr_features(anchors)
     values.update(rr_values)
 
-    table = pd.DataFrame(values)
+    raw_features = pd.DataFrame(values)
+    relative_features = _record_relative_features(raw_features)
+    table = pd.concat([raw_features, relative_features], axis=1)
     metadata = pd.DataFrame(
         {
             "record": record.record_name,

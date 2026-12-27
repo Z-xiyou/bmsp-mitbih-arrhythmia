@@ -6,6 +6,5 @@ matplotlib==3.11.2
 seaborn==0.13.2
 wfdb==6.3.0
 PyWavelets==1.10.0
-imbalanced-learn==0.14.2
 joblib==1.6.0
 

@@ -1,4 +1,5 @@
 .venv/
+.idea/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -11,8 +12,11 @@ data/
 results/feature_table.csv.gz
 results/selected_model.joblib
 results/test_predictions.csv
+results/cv_predictions.csv
 results/smoke/
+results/debug/
 figures/smoke/
+figures/debug/
 
 # Source assignment and Word lock files.
 题目选择.docx
