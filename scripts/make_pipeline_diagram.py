@@ -55,7 +55,7 @@ def main() -> None:
         "0.5-40 Hz\nband-pass filter",
         "Record-level\nrobust normalization",
         "Beat segmentation\n-0.35 to +0.55 s",
-        "Interpretable\nfeature extraction",
+        "Raw + template\nfeature extraction",
     ]
     top_y = 0.72
     for index, (x, label) in enumerate(zip(columns, labels)):
@@ -77,11 +77,11 @@ def main() -> None:
 
     bottom_y = 0.37
     bottom_labels = [
-        "Subject-wise\ntrain/validation split",
-        "Class-imbalance-aware\nmodel comparison",
-        "Validation-only\nthreshold selection",
-        "Held-out subject\nevaluation",
         "Results, figures,\nand error analysis",
+        "Outer folds\nunseen-patient scoring",
+        "Inner folds\nthreshold selection",
+        "Nested grouped CV\n5 outer x 4 inner folds",
+        "66 record-relative\nmedian/MAD features",
     ]
     reverse_columns = list(reversed(columns))
     for index, (x, label) in enumerate(zip(reverse_columns, bottom_labels)):
@@ -109,7 +109,7 @@ def main() -> None:
     axis.text(
         0.5,
         0.93,
-        "Reproducible MIT-BIH normal-versus-abnormal beat pipeline",
+        "Patient-robust MIT-BIH beat-classification pipeline",
         ha="center",
         va="center",
         fontsize=14,

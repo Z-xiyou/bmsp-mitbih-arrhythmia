@@ -1,4 +1,4 @@
-"""Build the course report and code-documentation DOCX files."""
+"""Build the final course report and code-documentation DOCX files."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pandas as pd
 from docx import Document
-from docx.enum.section import WD_SECTION
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
@@ -20,12 +19,13 @@ REPORT_DIR = ROOT / "report"
 RESULTS_DIR = ROOT / "results"
 FIGURES_DIR = ROOT / "figures"
 
-STUDENT_NAME = os.environ.get("STUDENT_NAME", "[STUDENT NAME]")
-STUDENT_ID = os.environ.get("STUDENT_ID", "[STUDENT ID]")
+STUDENT_NAME = os.environ.get("STUDENT_NAME", "Zhu Xiushan")
+STUDENT_ID = os.environ.get("STUDENT_ID", "2315106042")
 GITHUB_URL = os.environ.get(
     "GITHUB_REPOSITORY_URL",
-    "[INSERT PUBLIC GITHUB REPOSITORY URL]",
+    "https://github.com/Z-xiyou/bmsp-mitbih-arrhythmia.git",
 )
+REPORT_DATE = "December 19, 2026"
 
 
 def set_cell_shading(cell, fill: str) -> None:
@@ -54,7 +54,7 @@ def set_cell_borders(cell, color: str = "D9D9D9", size: str = "4") -> None:
         element.set(qn("w:color"), color)
 
 
-def set_cell_margins(cell, top=60, start=90, bottom=60, end=90) -> None:
+def set_cell_margins(cell, top=55, start=85, bottom=55, end=85) -> None:
     properties = cell._tc.get_or_add_tcPr()
     margins = properties.first_child_found_in("w:tcMar")
     if margins is None:
@@ -75,10 +75,10 @@ def set_cell_margins(cell, top=60, start=90, bottom=60, end=90) -> None:
 
 
 def repeat_table_header(row) -> None:
-    row_properties = row._tr.get_or_add_trPr()
+    properties = row._tr.get_or_add_trPr()
     repeat = OxmlElement("w:tblHeader")
     repeat.set(qn("w:val"), "true")
-    row_properties.append(repeat)
+    properties.append(repeat)
 
 
 def add_page_number(paragraph) -> None:
@@ -93,14 +93,17 @@ def add_page_number(paragraph) -> None:
     paragraph._p.append(field)
 
 
-def set_repeatable_table_style(table) -> None:
+def style_table(table) -> None:
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
     table.autofit = False
+    row_count = len(table.rows)
     for row_index, row in enumerate(table.rows):
         row_properties = row._tr.get_or_add_trPr()
         cant_split = OxmlElement("w:cantSplit")
         cant_split.set(qn("w:val"), "true")
         row_properties.append(cant_split)
+        if row_index == 0:
+            repeat_table_header(row)
         for cell in row.cells:
             set_cell_borders(cell)
             set_cell_margins(cell)
@@ -109,17 +112,15 @@ def set_repeatable_table_style(table) -> None:
                 set_cell_shading(cell, "D9EAF7")
             elif row_index % 2 == 0:
                 set_cell_shading(cell, "F4F7F9")
-        if row_index == 0:
-            repeat_table_header(row)
-            for cell in row.cells:
-                for paragraph in cell.paragraphs:
-                    paragraph.paragraph_format.keep_with_next = True
-                    for run in paragraph.runs:
+            for paragraph in cell.paragraphs:
+                paragraph.paragraph_format.space_after = Pt(0)
+                paragraph.paragraph_format.line_spacing = 1.0
+                paragraph.paragraph_format.keep_with_next = row_index < row_count - 1
+                for run in paragraph.runs:
+                    run.font.name = "Times New Roman"
+                    run.font.size = Pt(9.2)
+                    if row_index == 0:
                         run.bold = True
-        elif row_index < len(table.rows) - 1:
-            for cell in row.cells:
-                for paragraph in cell.paragraphs:
-                    paragraph.paragraph_format.keep_with_next = True
 
 
 def configure_document(document: Document, footer_label: str) -> None:
@@ -181,18 +182,16 @@ def configure_document(document: Document, footer_label: str) -> None:
     caption.font.italic = True
     caption.paragraph_format.space_before = Pt(3)
     caption.paragraph_format.space_after = Pt(10)
-    caption.paragraph_format.keep_with_next = False
 
     header = section.header.paragraphs[0]
     header.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-    header_run = header.add_run(footer_label)
-    header_run.font.name = "Times New Roman"
-    header_run.font.size = Pt(9)
-    header_run.font.color.rgb = RGBColor(90, 90, 90)
+    run = header.add_run(footer_label)
+    run.font.name = "Times New Roman"
+    run.font.size = Pt(9)
+    run.font.color.rgb = RGBColor(90, 90, 90)
 
-    footer = section.footer.paragraphs[0]
-    add_page_number(footer)
-    for run in footer.runs:
+    add_page_number(section.footer.paragraphs[0])
+    for run in section.footer.paragraphs[0].runs:
         run.font.name = "Times New Roman"
         run.font.size = Pt(9)
 
@@ -224,15 +223,7 @@ def add_table(document: Document, headers: list[str], rows: list[list[str]]):
         cells = table.add_row().cells
         for index, value in enumerate(values):
             cells[index].text = str(value)
-    set_repeatable_table_style(table)
-    for row in table.rows:
-        for cell in row.cells:
-            for paragraph in cell.paragraphs:
-                paragraph.paragraph_format.space_after = Pt(0)
-                paragraph.paragraph_format.line_spacing = 1.0
-                for run in paragraph.runs:
-                    run.font.name = "Times New Roman"
-                    run.font.size = Pt(9.5)
+    style_table(table)
     return table
 
 
@@ -262,27 +253,27 @@ def add_cover(
 ) -> None:
     for _ in range(3):
         document.add_paragraph()
-    course_paragraph = document.add_paragraph()
-    course_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    course_run = course_paragraph.add_run(course)
-    course_run.font.size = Pt(14)
-    course_run.bold = True
+    paragraph = document.add_paragraph()
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    run = paragraph.add_run(course)
+    run.font.size = Pt(14)
+    run.bold = True
 
-    title_paragraph = document.add_paragraph()
-    title_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    title_paragraph.paragraph_format.space_before = Pt(28)
-    title_paragraph.paragraph_format.space_after = Pt(12)
-    title_run = title_paragraph.add_run(title)
-    title_run.font.name = "Times New Roman"
-    title_run.font.size = Pt(22)
-    title_run.bold = True
+    paragraph = document.add_paragraph()
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    paragraph.paragraph_format.space_before = Pt(28)
+    paragraph.paragraph_format.space_after = Pt(12)
+    run = paragraph.add_run(title)
+    run.font.name = "Times New Roman"
+    run.font.size = Pt(22)
+    run.bold = True
 
-    subtitle_paragraph = document.add_paragraph()
-    subtitle_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    subtitle_run = subtitle_paragraph.add_run(subtitle)
-    subtitle_run.font.size = Pt(13)
-    subtitle_run.italic = True
-    subtitle_run.font.color.rgb = RGBColor(70, 70, 70)
+    paragraph = document.add_paragraph()
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    run = paragraph.add_run(subtitle)
+    run.font.size = Pt(13)
+    run.italic = True
+    run.font.color.rgb = RGBColor(70, 70, 70)
 
     for _ in range(6):
         document.add_paragraph()
@@ -291,242 +282,322 @@ def add_cover(
         ("Student ID", STUDENT_ID),
         ("Instructor", "Dr. Duan Fang"),
         ("Institution", "Huaqiao University"),
-        ("Date", "December 13, 2026"),
+        ("Date", REPORT_DATE),
         ("GitHub repository", GITHUB_URL),
     ]
     for label, value in details:
         paragraph = document.add_paragraph()
         paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        label_run = paragraph.add_run(f"{label}: ")
-        label_run.bold = True
-        paragraph.add_run(value)
+        run = paragraph.add_run(f"{label}: ")
+        run.bold = True
+        value_run = paragraph.add_run(value)
+        if label == "GitHub repository":
+            value_run.font.size = Pt(10)
     document.add_page_break()
 
 
-def build_course_report(summary: dict) -> Path:
+def pct(value: float) -> str:
+    return f"{100.0 * value:.2f}%"
+
+
+def f3(value: float) -> str:
+    return f"{value:.3f}"
+
+
+def build_course_report(summary: dict, models: pd.DataFrame) -> Path:
     document = Document()
     configure_document(document, "BMSP Fall 2026 | Course Project")
     add_cover(
         document,
         "Biomedical Signal Processing - Fall 2026",
-        "Beat-Level Arrhythmia Detection\non MIT-BIH ECG",
-        "Class-imbalance-aware signal processing with subject-isolated evaluation",
+        "Patient-Robust Beat-Level Arrhythmia Detection\non MIT-BIH ECG",
+        "Patient-level normalization, template similarity, and nested grouped evaluation",
     )
+
+    cv = summary["cross_validation"]
+    pooled = summary["pooled_oof_at_deployment_threshold"]
+    dataset = summary["dataset"]
+    r_peak = summary["r_peak_detector"]
 
     document.add_paragraph("Abstract", style="Heading 1")
     body(
         document,
-        "This project evaluates an interpretable beat-level arrhythmia detector "
-        "on the MIT-BIH Arrhythmia Database. The method combines 0.5-40 Hz "
-        "zero-phase filtering, record-wise robust normalization, fixed beat "
-        "segmentation, time-domain and spectral features, wavelet energies, and "
-        "RR-interval descriptors. A random forest trained with random oversampling "
-        "was selected on validation subjects. On a subject-isolated test set it "
-        "achieved 0.963 ROC-AUC and 0.640 PR-AUC, with 0.972 abnormal-beat recall "
-        "but only 0.302 abnormal-beat precision. These results show that signal "
-        "abnormalities remain detectable in unseen subjects, while patient-level "
-        "morphology variation remains an important source of false positives.",
+        "Automatic arrhythmia detection must generalize across patients whose "
+        "ECG amplitude, morphology, noise, and beat-type prevalence differ. This "
+        "project develops an interpretable beat-level pipeline on all 48 MIT-BIH "
+        "Arrhythmia Database recordings from 47 subjects. The pipeline combines "
+        "0.5-40 Hz zero-phase filtering, recording-level robust normalization, "
+        "66 absolute features, 66 patient-relative features, and auxiliary R-peak "
+        "analysis. Five classifiers are compared with nested stratified grouped "
+        "cross-validation, in which inner patient folds select the decision "
+        "threshold and outer patient folds provide the score. Unweighted extremely "
+        "randomized trees achieve 0.901 accuracy, 0.814 macro-F1, 0.752 abnormal "
+        "precision, 0.632 abnormal recall, a 4.34% normal false-positive rate, and "
+        "0.780 PR-AUC. The results show that patient-relative and template "
+        "features can substantially reduce false alarms, while preserving a clear, "
+        "reportable trade-off with sensitivity.",
     )
     body(
         document,
-        "Keywords: electrocardiography; MIT-BIH; arrhythmia detection; "
-        "class imbalance; subject-wise validation; biomedical signal processing",
+        "Keywords: electrocardiography; MIT-BIH; arrhythmia detection; patient "
+        "normalization; nested grouped cross-validation; false-positive control",
     )
 
     document.add_paragraph("1. Introduction", style="Heading 1")
     body(
         document,
-        "Automatic ECG analysis can support arrhythmia screening by identifying "
-        "beats whose timing or morphology differs from normal conduction. A useful "
-        "classifier must do more than fit a collection of familiar patients. It "
-        "must retain detection ability when an unseen patient has a different "
-        "heart axis, electrode placement, amplitude scale, and distribution of "
-        "beat types.",
+        "Electrocardiogram morphology depends on heart axis, electrode placement, "
+        "conduction, body habitus, medication, and rhythm. A classifier that relies "
+        "only on absolute waveform values can mistake a patient's usual morphology "
+        "for pathology. In clinical screening, such false alarms increase review "
+        "burden and reduce trust, even when abnormal-beat recall is high.",
     )
     body(
         document,
-        "This study asks whether a compact set of interpretable features can "
-        "distinguish normal from abnormal beats when records from the same subject "
-        "are kept in only one data partition. The analysis also asks how class "
-        "imbalance methods affect the trade-off between missed abnormal beats and "
-        "false alarms.",
+        "The project therefore treats cross-patient false-positive control as a "
+        "central research problem rather than optimizing accuracy alone. Normal "
+        "beats form the majority class, so a trivial majority predictor already "
+        "obtains high accuracy while detecting no abnormal beat. Balanced accuracy, "
+        "macro-F1, abnormal precision and recall, specificity, false-positive rate, "
+        "ROC-AUC, and PR-AUC are therefore reported together.",
     )
+    body(document, "The project has three objectives:", bold_lead="Research aim. ")
     bullet(
         document,
-        "To build a complete ECG pipeline from WFDB acquisition through classification.",
+        "Build a complete and reproducible WFDB-to-classification ECG pipeline.",
         "Objective 1. ",
     )
     bullet(
         document,
-        "To prevent subject leakage and report performance on unseen patients.",
+        "Represent each beat both in absolute terms and relative to the same "
+        "patient's usual waveform, without using labels for normalization.",
         "Objective 2. ",
     )
     bullet(
         document,
-        "To compare imbalance strategies and quantify operating-point limitations.",
+        "Compare models and imbalance strategies under patient-isolated nested "
+        "validation, focusing on false alarms and the precision-recall trade-off.",
         "Objective 3. ",
     )
 
-    document.add_paragraph("2. Dataset and Target Definition", style="Heading 1")
+    document.add_paragraph("2. Dataset and Task Definition", style="Heading 1")
     body(
         document,
-        "The MIT-BIH Arrhythmia Database contains 48 half-hour two-lead ECG "
-        "recordings from 47 subjects. Signals are sampled at 360 Hz and include "
-        "cardiologist annotations for individual beats. Records 201 and 202 are "
-        "treated as two recordings from the same subject.",
+        "The MIT-BIH Arrhythmia Database contains 48 half-hour two-lead recordings "
+        "from 47 subjects, sampled at 360 Hz and annotated beat by beat by "
+        "cardiologists. Records 201 and 202 are two recordings from the same "
+        "subject. The public project repository is: " + GITHUB_URL,
     )
     body(
         document,
-        "Beat annotations were grouped using standard AAMI superclasses. AAMI N "
-        "was mapped to normal; AAMI S, V, F, and Q were merged into abnormal. "
-        "Rhythm and signal-quality markers were not treated as heartbeats.",
+        "Beat annotations are grouped using AAMI-style superclasses. Group N is "
+        "mapped to normal; S, V, F, and Q are merged into abnormal. Non-beat rhythm "
+        "and signal-quality annotations are excluded before feature extraction.",
     )
     add_table(
         document,
-        ["AAMI group", "MIT-BIH symbols", "Project label"],
+        ["AAMI group", "MIT-BIH symbols", "Interpretation", "Project label"],
         [
-            ["N", "N, L, R, e, j", "Normal"],
-            ["S", "a, J, A, S", "Abnormal"],
-            ["V", "V, E", "Abnormal"],
-            ["F", "F", "Abnormal"],
-            ["Q", "/, f, Q", "Abnormal"],
+            ["N", "N, L, R, e, j", "Normal or escape beats", "Normal"],
+            ["S", "a, J, A, S", "Supraventricular ectopy", "Abnormal"],
+            ["V", "V, E", "Ventricular ectopy", "Abnormal"],
+            ["F", "F", "Fusion beat", "Abnormal"],
+            ["Q", "/, f, Q", "Paced or other unclassifiable", "Abnormal"],
         ],
+    )
+    body(
+        document,
+        f"The resulting cohort contains {dataset['beats']:,} beats: "
+        f"{dataset['normal']:,} normal and {dataset['abnormal']:,} abnormal. "
+        "The abnormal fraction is approximately 17.2%, so class imbalance is "
+        "handled through balanced alternatives, threshold analysis, and "
+        "minority-sensitive metrics.",
     )
 
     document.add_paragraph("3. Methods", style="Heading 1")
     add_figure(
         document,
         "methodology_pipeline.png",
-        "Figure 1. End-to-end signal-processing and evaluation pipeline.",
-        6.4,
+        "Figure 1. Patient-robust ECG processing, feature engineering, nested "
+        "grouped validation, and evaluation pipeline.",
+        6.3,
     )
-    document.add_paragraph("3.1 Preprocessing and beat segmentation", style="Heading 2")
+
+    document.add_paragraph("3.1 Preprocessing and Beat Segmentation", style="Heading 2")
+    normalization_lead = body(
+        document,
+        "Both leads are filtered with a fourth-order Butterworth band-pass filter "
+        "from 0.5 to 40 Hz using forward-backward filtering. This reduces baseline "
+        "drift and high-frequency noise without shifting QRS timing. Each lead is "
+        "then normalized independently within its recording using",
+    )
+    normalization_lead.paragraph_format.keep_with_next = True
     body(
         document,
-        "Each lead was filtered with a fourth-order zero-phase Butterworth "
-        "band-pass filter from 0.5 to 40 Hz. Zero-phase filtering avoids shifting "
-        "the position of QRS complexes. A record-level robust normalization then "
-        "subtracted the signal median and divided by 1.4826 times the median "
-        "absolute deviation. This step reduces gain and offset differences between "
-        "patients without using class labels.",
+        "x_norm(t) = [x(t) - median(x)] / [1.4826 * MAD(x)], where MAD is the "
+        "median absolute deviation. The multiplicative constant makes MAD "
+        "comparable to a standard deviation under a Gaussian approximation. This "
+        "step reduces differences in gain, electrode scaling, and offset.",
     )
     body(
         document,
-        "Every mapped reference annotation was used as the beat anchor. Windows "
-        "extended from 0.35 s before to 0.55 s after the anchor. This asymmetric "
-        "window retained more of the ST segment and T wave while keeping the "
-        "preceding RR interval context in a separate feature group.",
+        "Every mapped reference annotation is used as a beat anchor. A beat window "
+        "extends from 0.35 s before to 0.55 s after the anchor. At 360 Hz this "
+        "produces 324 samples per lead, or a tensor of shape "
+        "(number of beats, 324, 2).",
     )
-    document.add_paragraph("3.2 Feature extraction", style="Heading 2")
+
+    document.add_paragraph("3.2 Absolute and Patient-Relative Features", style="Heading 2")
     body(
         document,
-        "The classifier used 60 engineered features. They summarize amplitude and "
-        "shape, frequency content, wavelet energy, and beat timing. No deep "
-        "convolutional representation was used, allowing the model to run on a CPU "
-        "and making the failure modes easier to interpret.",
+        "The feature extractor produces 66 absolute features per beat. They cover "
+        "waveform statistics, spectral bands, wavelet energy, spectral entropy, "
+        "beat timing, and similarity to the same recording's median beat template. "
+        "The template is computed per lead without class labels.",
     )
     add_table(
         document,
-        ["Feature family", "Features", "Count"],
+        ["Feature family", "Representative quantities", "Count"],
         [
             [
-                "Beat morphology",
-                "Mean, standard deviation, min/max, peak-to-peak, RMS, skewness, "
-                "kurtosis, zero crossings, energy, derivative energy",
+                "Waveform statistics",
+                "Mean, SD, min/max, peak-to-peak, RMS, energy, skewness, "
+                "kurtosis, zero crossings, derivative energy",
                 "28",
             ],
             [
                 "Spectral power",
-                "Total 0.5-40 Hz power and absolute/relative power in three bands",
+                "Total 0.5-40 Hz power, absolute and relative power in "
+                "0.5-5, 5-15, and 15-40 Hz bands",
                 "14",
             ],
-            [
-                "Wavelet energy",
-                "Four-level Daubechies-4 log energy and residual approximation energy",
-                "10",
-            ],
+            ["Wavelet energy", "Four-level Daubechies-4 detail and approximation energy", "10"],
             ["Spectral entropy", "Entropy of normalized FFT power per lead", "2"],
             [
                 "RR context",
-                "Previous/next RR, local mean and SD, previous ratio, RR difference",
+                "Previous and next RR, local mean/SD, previous RR ratio, RR difference",
                 "6",
             ],
+            [
+                "Template similarity",
+                "Correlation, RMSE, and MAE against the recording median template",
+                "6",
+            ],
+            ["Total absolute features", "", "66"],
         ],
     )
-    document.add_paragraph("3.3 Subject-isolated experiment", style="Heading 2")
     body(
         document,
-        "Data were split by subject rather than by beat. The final partition "
-        "contained 32 training, 7 validation, and 8 test subjects. One test subject "
-        "contributed records 201 and 202, so the test partition contained nine "
-        "recordings but eight unique subjects.",
+        "To separate within-patient abnormality from between-patient variation, a "
+        "patient-relative copy of every feature is generated. For feature j and "
+        "beat i in recording r: z_irj = (x_irj - median_r(x_j)) / "
+        "[1.4826 * MAD_r(x_j)]. These 66 record-relative features are combined "
+        "with the 66 absolute features, giving 132 model inputs. Median and MAD "
+        "use only the unlabeled waveform of the same recording and are intended "
+        "for offline batch analysis.",
+    )
+
+    document.add_paragraph("3.3 Candidate Models and Class Imbalance", style="Heading 2")
+    body(
+        document,
+        "Random oversampling was examined in preliminary development. It produced "
+        "high abnormal recall but excessive false positives, and recorded "
+        "performance varied strongly when the abnormal fraction changed between "
+        "partitions. The final comparison therefore emphasizes probability "
+        "ranking and operating-point control. It includes a majority baseline, "
+        "balanced logistic regression, histogram gradient boosting, and balanced "
+        "and unweighted extremely randomized trees.",
     )
     add_table(
         document,
-        ["Partition", "Subjects", "Records", "Beats", "Normal", "Abnormal"],
+        ["Candidate", "Input features", "Imbalance / model strategy"],
         [
-            ["Training", "32", "32", "74,920", "60,736", "14,184"],
-            ["Validation", "7", "7", "16,050", "12,474", "3,576"],
-            ["Test", "8", "9", "18,473", "17,376", "1,097"],
+            ["Majority baseline", "66 absolute", "Predicts the most frequent training class"],
+            ["Balanced logistic regression", "66 absolute", "Linear model, balanced class weights"],
+            ["Histogram gradient boosting", "132 combined", "Boosted trees, no resampling"],
+            ["Extremely randomized trees, balanced", "132 combined", "Balanced subsample weights"],
+            ["Extremely randomized trees, unweighted", "132 combined", "No reweighting or resampling"],
         ],
     )
     body(
         document,
-        "Four candidates were compared on validation data: a majority baseline, "
-        "unweighted logistic regression, balanced logistic regression, and a random "
-        "forest trained after random oversampling of abnormal beats. The model with "
-        "the highest validation macro-F1 was selected. Its abnormal-probability "
-        "threshold was then chosen on validation data. The selected model was refit "
-        "on training plus validation data and evaluated once on held-out subjects.",
+        "Missing values, such as boundary RR features, are imputed by the training "
+        "median. Logistic regression also applies z-score standardization. All "
+        "preprocessing and model steps are contained in scikit-learn pipelines so "
+        "that fitting and prediction use the same state.",
     )
-    document.add_paragraph("3.4 R-peak detection and metrics", style="Heading 2")
+
+    document.add_paragraph("3.4 Nested Stratified Grouped Cross-Validation", style="Heading 2")
     body(
         document,
-        "A secondary evaluation implemented an energy-based detector inspired by "
-        "the Pan-Tompkins sequence: 5-15 Hz band-pass filtering, differentiation, "
-        "squaring, 150 ms moving-window integration, peak selection, and local "
-        "refinement. Detected locations were matched to reference annotations "
-        "within 100 ms.",
+        "A single random split can place patients with different abnormal burdens "
+        "into validation and test partitions, causing threshold drift. The final "
+        "protocol therefore uses stratified grouped five-fold cross-validation. "
+        "All beats from one subject stay in the same fold; records 201 and 202 "
+        "share one subject identifier.",
     )
     body(
         document,
-        "Classification performance was summarized with balanced accuracy, "
-        "macro-F1, abnormal precision and recall, ROC-AUC, and PR-AUC. PR-AUC was "
-        "emphasized because abnormal beats are the minority class.",
+        "Within each outer training partition, four stratified grouped inner folds "
+        "generate out-of-fold probabilities. A dense abnormal-probability threshold "
+        "grid is searched to maximize inner macro-F1, with abnormal F1 and balanced "
+        "accuracy as tie-breakers. The chosen threshold is then applied to the "
+        "outer fold, which was not used for fitting or threshold selection. Outer "
+        "predictions are pooled only for reporting and visualization.",
+    )
+    body(
+        document,
+        "The model with the highest outer macro-F1 is selected. A final deployment "
+        "model is refit on all beats. Its pooled out-of-fold threshold is also "
+        "reported as an operating-point summary; because that threshold is chosen "
+        "and assessed on the same out-of-fold probabilities, the per-fold nested "
+        "result is treated as the primary estimate.",
+    )
+
+    document.add_paragraph("3.5 Auxiliary R-Peak Analysis", style="Heading 2")
+    body(
+        document,
+        "Classification uses reference beat anchors. As a separate signal-processing "
+        "analysis, the project evaluates an energy-based Pan-Tompkins-inspired "
+        "R-peak detector on the first lead: 5-15 Hz band-pass filtering, "
+        "differentiation, squaring, 150 ms moving-window integration, energy-peak "
+        "selection with a 0.25 s minimum separation, and local refinement to the "
+        "largest high-pass deflection. Detected peaks are matched to reference "
+        "anchors within 100 ms, corresponding to 36 samples at 360 Hz.",
     )
 
     document.add_page_break()
     document.add_paragraph("4. Results", style="Heading 1")
-    document.add_paragraph("4.1 Signal cohort and class distribution", style="Heading 2")
+    document.add_paragraph("4.1 Signal Cohort and Class Distribution", style="Heading 2")
     add_figure(
         document,
         "signal_example.png",
-        "Figure 2. Record 100 after acquisition and 0.5-40 Hz zero-phase filtering. "
-        "Reference normal and abnormal annotations are marked on the raw trace.",
-        6.3,
+        "Figure 2. Record 100 before and after 0.5-40 Hz zero-phase filtering, "
+        "with reference normal and abnormal beat annotations.",
+        5.8,
     )
     body(
         document,
-        "The full feature table contained 109,343 mapped beats. As shown in Figure "
-        "3, normal beats dominated the cohort, while paced/other beats formed the "
-        "largest abnormal subgroup. This skew motivates reporting PR-AUC and "
-        "minority-class recall rather than accuracy alone.",
+        "Figure 2 illustrates that the filter preserves QRS timing while reducing "
+        "slow baseline variation and high-frequency ripple. Figure 3 shows the "
+        "AAMI composition: normal beats dominate, ventricular and paced/other "
+        "groups are the largest abnormal subgroups, and fusion beats are rare.",
     )
     add_figure(
         document,
         "class_distribution.png",
-        "Figure 3. Beat distribution after AAMI grouping.",
-        5.9,
+        "Figure 3. MIT-BIH beat distribution after AAMI grouping.",
+        4.7,
     )
 
-    document.add_paragraph("4.2 R-peak detection", style="Heading 2")
+    document.add_paragraph("4.2 Auxiliary R-Peak Detection", style="Heading 2")
     body(
         document,
-        "Across 48 records, the secondary R-peak detector obtained mean sensitivity "
-        "0.906, mean positive predictive value 0.996, and mean F1 0.946. The high "
-        "positive predictive value indicates that most detections matched a "
-        "reference beat, while the lower sensitivity indicates that some beats, "
-        "particularly difficult morphology or paced events, were missed.",
+        f"Across all 48 recordings, the energy-based detector achieved mean "
+        f"sensitivity {f3(r_peak['mean_sensitivity'])}, mean positive predictive "
+        f"value {f3(r_peak['mean_positive_predictive_value'])}, and mean F1 "
+        f"{f3(r_peak['mean_f1'])}. High positive predictive value indicates that "
+        "almost every reported peak matches a reference annotation.",
     )
     add_table(
         document,
@@ -538,169 +609,234 @@ def build_course_report(summary: dict) -> Path:
         ],
     )
 
-    document.add_paragraph("4.3 Model selection", style="Heading 2")
+    document.add_paragraph("4.3 Model Comparison", style="Heading 2")
+    model_rows = []
+    display_names = {
+        "extratrees_unweighted_all": "Extremely randomized trees, unweighted",
+        "extratrees_balanced_all": "Extremely randomized trees, balanced",
+        "hist_gradient_boosting_all": "Histogram gradient boosting",
+        "logistic_balanced_raw": "Balanced logistic regression",
+        "majority_baseline": "Majority baseline",
+    }
+    for _, row in models.iterrows():
+        model_rows.append(
+            [
+                display_names.get(str(row["model"]), str(row["model"])),
+                f3(row["macro_f1"]),
+                f3(row["abnormal_precision"]),
+                f3(row["abnormal_recall"]),
+                pct(row["false_positive_rate"]),
+                f3(row["pr_auc"]),
+            ]
+        )
     add_table(
         document,
-        ["Model", "Macro-F1", "Abnormal F1", "Balanced accuracy", "PR-AUC"],
-        [
-            ["Random forest + ROS", "0.940", "0.904", "0.916", "0.962"],
-            ["Balanced logistic regression", "0.852", "0.763", "0.825", "0.882"],
-            ["Unweighted logistic regression", "0.752", "0.585", "0.709", "0.914"],
-            ["Majority baseline", "0.437", "0.000", "0.500", "0.223"],
-        ],
+        ["Model", "Macro-F1", "Precision", "Recall", "False-positive rate", "PR-AUC"],
+        model_rows,
     )
     body(
         document,
-        "The random-forest model produced the highest validation macro-F1 and was "
-        "therefore selected. Its validation-selected abnormal threshold was 0.395. "
-        "Figure 4 compares the principal validation metrics across candidates.",
+        "The unweighted extremely randomized forest ranks first by macro-F1, "
+        "abnormal precision, and false-positive rate. The balanced forest is "
+        "nearly identical, trading a 0.39 percentage-point increase in recall for "
+        "a 0.21 percentage-point increase in false positives. Histogram gradient "
+        "boosting has the highest ROC-AUC but lower precision and higher false "
+        "positives at its operating threshold.",
     )
     add_figure(
         document,
         "model_comparison.png",
-        "Figure 4. Validation performance of baseline and imbalance-aware models.",
-        6.3,
+        "Figure 4. Nested grouped cross-validation metrics for all candidate models.",
+        6.25,
     )
 
-    document.add_paragraph("4.4 Held-out subject performance", style="Heading 2")
+    document.add_paragraph("4.4 Selected Model Performance", style="Heading 2")
     add_table(
         document,
-        ["Metric", "Validation", "Subject-isolated test"],
+        ["Metric", "Nested grouped CV", "Pooled threshold 0.435"],
         [
-            ["Macro-F1", "0.940", "0.692"],
-            ["Balanced accuracy", "0.916", "0.915"],
-            ["Abnormal precision", "0.987", "0.302"],
-            ["Abnormal recall", "0.835", "0.972"],
-            ["Abnormal F1", "0.904", "0.461"],
-            ["ROC-AUC", "0.978", "0.963"],
-            ["PR-AUC", "0.962", "0.640"],
+            ["Accuracy", f3(cv["accuracy"]), f3(pooled["accuracy"])],
+            ["Balanced accuracy", f3(cv["balanced_accuracy"]), f3(pooled["balanced_accuracy"])],
+            ["Macro-F1", f3(cv["macro_f1"]), f3(pooled["macro_f1"])],
+            ["Abnormal precision", f3(cv["abnormal_precision"]), f3(pooled["abnormal_precision"])],
+            ["Abnormal recall", f3(cv["abnormal_recall"]), f3(pooled["abnormal_recall"])],
+            ["Abnormal F1", f3(cv["abnormal_f1"]), f3(pooled["abnormal_f1"])],
+            ["F0.5", f3(cv["f0_5"]), f3(pooled["f0_5"])],
+            ["Specificity", f3(cv["specificity"]), f3(pooled["specificity"])],
+            ["False-positive rate", pct(cv["false_positive_rate"]), pct(pooled["false_positive_rate"])],
+            ["ROC-AUC", f3(cv["roc_auc"]), f3(pooled["roc_auc"])],
+            ["PR-AUC", f3(cv["pr_auc"]), f3(pooled["pr_auc"])],
         ],
     )
     body(
         document,
-        "The test result preserves high balanced accuracy and high abnormal recall "
-        "but loses substantial precision. The classifier flags 2,459 of 17,376 "
-        "normal test beats as abnormal while missing only 31 of 1,097 abnormal "
-        "beats at the selected operating point.",
+        f"Under the primary nested protocol, the inner folds choose thresholds "
+        f"with mean {cv['decision_threshold_mean']:.3f} and standard deviation "
+        f"{cv['decision_threshold_sd']:.3f}. The selected model correctly "
+        f"identifies {cv['TP']:,} abnormal beats and {cv['TN']:,} normal beats. "
+        f"It produces {cv['FP']:,} false positives and misses {cv['FN']:,} "
+        f"abnormal beats. Abnormal precision is {f3(cv['abnormal_precision'])}: "
+        f"about three of four abnormal alarms are true abnormal beats. The normal "
+        f"false-positive rate is {pct(cv['false_positive_rate'])}.",
     )
     add_figure(
         document,
         "confusion_matrix.png",
-        "Figure 5. Test confusion matrix for the selected random forest.",
-        4.7,
+        "Figure 5. Nested grouped cross-validation confusion matrix for the selected model.",
+        4.65,
     )
     add_figure(
         document,
         "roc_pr_curves.png",
-        "Figure 6. ROC and precision-recall curves on held-out subjects.",
-        6.3,
+        "Figure 6. Pooled out-of-fold ROC and precision-recall curves.",
+        6.2,
     )
     body(
         document,
-        "ROC-AUC remains high because the model usually ranks abnormal beats above "
-        "normal beats. PR-AUC is more sensitive to the selected threshold and to "
-        "the small abnormal prevalence, so its lower test value more clearly "
-        "exposes false-positive behavior.",
+        "With the single pooled out-of-fold threshold of 0.435, precision rises "
+        "to 0.794 and the false-positive rate falls to 3.31%, while recall is "
+        "0.612. This comparison shows how moving the operating point toward "
+        "precision reduces alarm burden while increasing missed abnormal beats.",
     )
 
-    document.add_paragraph("4.5 Feature importance and threshold behavior", style="Heading 2")
+    document.add_paragraph("4.5 Patient- and Fold-Level Variability", style="Heading 2")
+    fold_rows = []
+    for fold in sorted(summary["fold_metrics"], key=lambda item: int(item["outer_fold"])):
+        fold_rows.append(
+            [
+                str(int(fold["outer_fold"])),
+                str(int(fold["n_subjects"])),
+                str(int(fold["n_beats"])),
+                f3(fold["decision_threshold"]),
+                f3(fold["macro_f1"]),
+                f3(fold["abnormal_precision"]),
+                f3(fold["abnormal_recall"]),
+                pct(fold["false_positive_rate"]),
+            ]
+        )
+    add_table(
+        document,
+        ["Fold", "Subjects", "Beats", "Threshold", "Macro-F1", "Precision", "Recall", "FPR"],
+        fold_rows,
+    )
+    body(
+        document,
+        "Fold-level macro-F1 ranges from 0.669 to 0.948. Fold 1 has high specificity "
+        "but lower recall, whereas fold 2 has high recall with more false positives. "
+        "This variation confirms that cross-patient generalization is non-uniform: "
+        "some recordings contain unusual normal morphologies or abnormal-dominated "
+        "rhythms that differ from the rest of the cohort.",
+    )
+
+    document.add_paragraph("4.6 Feature Importance and Threshold Behavior", style="Heading 2")
     add_figure(
         document,
         "feature_importance.png",
-        "Figure 7. The 20 most important random-forest features.",
-        5.8,
+        "Figure 7. Twenty most important features in the final extremely randomized forest.",
+        5.75,
     )
     body(
         document,
-        "The most influential variables included QRS-band and very-low-frequency "
-        "power ratios, spectral entropy, kurtosis, peak-to-mean amplitude, and RR "
-        "timing. Their mixture is consistent with arrhythmias that alter both "
-        "morphology and rhythm rather than a single isolated signal property.",
+        "Frequency ratios and spectral entropy are prominent, and template terms "
+        "also contribute. Template correlation, RMSE, and MAE appear among the "
+        "leading predictors, and the RR ratio remains important. The model therefore "
+        "combines absolute waveform character, beat timing, and similarity to the "
+        "same patient's habitual template.",
     )
     add_figure(
         document,
         "threshold_selection.png",
-        "Figure 8. Validation-only threshold selection for the selected model.",
-        5.8,
+        "Figure 8. Pooled out-of-fold threshold analysis for the selected model.",
+        5.75,
     )
 
     document.add_paragraph("5. Discussion", style="Heading 1")
-    document.add_paragraph("5.1 The test splits reveal subject shift", style="Heading 2")
+    document.add_paragraph("5.1 False-Alarm Control and the Precision-Recall Trade-Off", style="Heading 2")
     body(
         document,
-        "The large validation-to-test change in abnormal precision is not explained "
-        "by random sampling noise alone. Validation and test patients have different "
-        "morphology distributions and abnormal prevalence. Record-wise robust "
-        "normalization improved discrimination, but it did not remove differences in "
-        "QRS shape, conduction pattern, or the proportion of paced events.",
+        "The final operating region is deliberately more conservative than an "
+        "aggressive high-sensitivity screen. More than three quarters of predicted "
+        "abnormal beats are correct on the primary nested evaluation, and fewer "
+        "than one in twenty normal beats receives an abnormal alarm. This is a "
+        "substantial improvement in alarm quality. The cost is that approximately "
+        "37% of abnormal beats are missed at the macro-F1-selected threshold. If "
+        "a clinical scenario prioritizes screening sensitivity, a lower threshold "
+        "or a precision-weighted alternative can be selected without retraining.",
     )
+    document.add_paragraph("5.2 Why Patient-Relative Information Helps", style="Heading 2")
     body(
         document,
-        "The per-record results concentrate most false positives in a small number "
-        "of subjects. This indicates that a single global probability threshold "
-        "does not transfer equally well to every patient. A subject-specific "
-        "calibration stage using a short unlabeled adaptation period, or a small "
-        "normal reference segment where clinically available, is a plausible next "
-        "step.",
+        "Absolute robust normalization removes overall gain and offset, but two "
+        "patients can still have different usual QRS widths, T-wave polarity, and "
+        "frequency content. Record-relative features and the median-beat template "
+        "turn the question from 'is this waveform unusual in the population?' to "
+        "'is this beat unusual relative to this recording, while also retaining "
+        "its absolute appearance?' Retaining both views is important because "
+        "normalization alone can hide pathological amplitude or center on abnormal "
+        "beats when a recording is abnormal-dominated.",
     )
-    document.add_paragraph("5.2 Recall alone is not sufficient", style="Heading 2")
+    document.add_paragraph("5.3 Residual Patient Shift", style="Heading 2")
     body(
         document,
-        "Random oversampling and a validation-optimized threshold strongly favor "
-        "abnormal recall. Such behavior is useful for screening when missed events "
-        "are costly, but it is not acceptable for autonomous diagnosis because most "
-        "positive predictions on the unseen cohort are normal beats. Clinical use "
-        "would require an explicitly chosen cost trade-off, calibration data from "
-        "the target population, and clinician review.",
+        "Performance remains heterogeneous. Some subjects produce clusters of "
+        "false positives, whereas others have predominantly abnormal rhythms and "
+        "high false-negative counts at the common threshold. The fold spread "
+        "demonstrates that no single global operating point is optimal for every "
+        "patient. Patient-specific calibration with a short confirmed reference "
+        "segment is a promising extension, provided that calibration data are "
+        "available before deployment.",
     )
-    document.add_paragraph("5.3 The binary target hides arrhythmia mechanism", style="Heading 2")
+    document.add_paragraph("5.4 Practical Interpretation", style="Heading 2")
     body(
         document,
-        "Merging S, V, F, and Q beats creates a heterogeneous abnormal class. "
-        "Supraventricular beats often preserve a narrow QRS, ventricular beats "
-        "usually broaden it, and paced beats contain device artifacts. A multiclass "
-        "or hierarchical model could improve interpretation and reduce the chance "
-        "that one abnormal subtype dominates the learned boundary.",
+        "The method is best viewed as an offline beat-level decision-support "
+        "baseline. It produces interpretable evidence and an explicit trade-off "
+        "between alarm precision and event recall. Record-relative statistics and "
+        "the median template require the recording to be available in batch and "
+        "should not be interpreted as a causal online monitor. Any clinical use "
+        "would also require external validation, review of false positives, and "
+        "governance of alarm thresholds.",
     )
 
-    document.add_paragraph("6. Limitations and Future Work", style="Heading 1")
+    document.add_paragraph("6. Future Work", style="Heading 1")
     bullet(
         document,
-        "The analysis uses one deterministic subject split rather than repeated "
-        "grouped cross-validation. The reported test estimate is therefore tied to "
-        "the selected eight subjects.",
-        "Single held-out split. ",
+        "Estimate patient baselines from an initial confirmed-normal reference "
+        "segment, then recalibrate the decision threshold for each patient.",
+        "Patient-specific calibration. ",
     )
     bullet(
         document,
-        "Features use both preceding and following RR intervals. This is suitable "
-        "for offline batch analysis but not for a strictly causal bedside monitor.",
-        "Offline timing context. ",
+        "Train AAMI five-class or hierarchical models so supraventricular, "
+        "ventricular, fusion, and paced beats are represented separately.",
+        "Finer target structure. ",
     )
     bullet(
         document,
-        "The random forest is interpretable but not a state-of-the-art waveform "
-        "encoder. Future work should compare it with a regularized one-dimensional "
-        "CNN under the same subject-isolated protocol.",
-        "Model scope. ",
+        "Add interpretable QRS-width, ST-segment, and T-wave descriptors and compare "
+        "with a one-dimensional convolutional model under the same grouped protocol.",
+        "Richer morphology. ",
     )
     bullet(
         document,
-        "The MIT-BIH cohort is small and historical. External validation on modern "
-        "wearable or hospital ECG data is required before clinical claims.",
-        "External validity. ",
+        "Evaluate on modern hospital or wearable ECG data to test whether the "
+        "patient-relative features transfer beyond MIT-BIH.",
+        "External validation. ",
     )
 
     document.add_paragraph("7. Conclusion", style="Heading 1")
     body(
         document,
-        "The project demonstrates a complete, reproducible biomedical signal "
-        "processing pipeline for MIT-BIH ECG. Subject-isolated testing produced "
-        "strong discrimination (ROC-AUC 0.963) and high abnormal recall, but low "
-        "abnormal precision. The result supports a careful conclusion: interpretable "
-        "features can detect morphology and rhythm changes in unseen patients, "
-        "while robust cross-subject calibration and finer arrhythmia labels remain "
-        "necessary before the classifier can support clinical decisions.",
+        "This project delivered a complete, reproducible patient-robust ECG "
+        "classification pipeline. Nested stratified grouped cross-validation "
+        "provided a conservative evaluation of generalization to unseen patients. "
+        "The selected unweighted extremely randomized forest achieved 0.814 "
+        "macro-F1, 0.752 abnormal precision, 0.632 abnormal recall, and a 4.34% "
+        "normal false-positive rate. Patient-level normalization, template "
+        "similarity, record-relative features, and nested threshold selection "
+        "together reduce false alarms while making the sensitivity trade-off "
+        "explicit. The remaining fold and patient variation defines a clear path "
+        "toward patient-specific calibration and richer arrhythmia modeling.",
     )
 
     document.add_paragraph("References", style="Heading 1")
@@ -712,6 +848,8 @@ def build_course_report(summary: dict) -> Path:
         "Circulation 101 (23): e215-e220. https://physionet.org/",
         "Pan, J., and W. J. Tompkins. 1985. A Real-Time QRS Detection Algorithm. "
         "IEEE Transactions on Biomedical Engineering 32 (3): 230-236.",
+        "Geurts, P., E. Ernst, and L. Wehenkel. 2006. Extremely Randomized Trees. "
+        "Machine Learning 63: 3-42.",
         "MIT-BIH Arrhythmia Database, version 1.0.0. PhysioNet. "
         "https://physionet.org/content/mitdb/1.0.0/",
     ]
@@ -719,50 +857,52 @@ def build_course_report(summary: dict) -> Path:
         paragraph = document.add_paragraph(reference)
         paragraph.paragraph_format.left_indent = Inches(0.25)
         paragraph.paragraph_format.first_line_indent = Inches(-0.25)
+        paragraph.paragraph_format.space_after = Pt(3)
+        paragraph.paragraph_format.line_spacing = 1.05
+        for run in paragraph.runs:
+            run.font.size = Pt(11)
 
     output = REPORT_DIR / "BMSP_Course_Project_Report.docx"
     document.save(output)
     return output
 
 
-def build_code_documentation() -> Path:
+def build_code_documentation(summary: dict) -> Path:
     document = Document()
     configure_document(document, "BMSP Fall 2026 | Code Documentation")
     add_cover(
         document,
         "Biomedical Signal Processing - Fall 2026",
         "Code Documentation and Reproducibility Manual",
-        "Beat-level arrhythmia detection on MIT-BIH ECG",
+        "Patient-robust beat-level arrhythmia detection on MIT-BIH ECG",
     )
 
     document.add_paragraph("1. Project Overview", style="Heading 1")
     body(
         document,
-        "This repository implements a complete ECG signal-processing and "
-        "classification workflow using all 48 MIT-BIH records. It loads WFDB data, "
-        "filters and normalizes both leads, segments annotated beats, extracts 60 "
-        "features, performs subject-isolated model selection, evaluates the final "
-        "classifier on unseen subjects, and generates tables and figures.",
+        "This repository implements a complete offline ECG workflow using all 48 "
+        "MIT-BIH recordings. It loads WFDB signals and annotations, filters and "
+        "normalizes both leads, segments beats, extracts 66 absolute and 66 "
+        "record-relative features, compares five classifiers with nested grouped "
+        "cross-validation, fits a final extremely randomized forest, and produces "
+        "metrics and diagnostic figures.",
     )
-    body(
-        document,
-        "The public repository link is: " + GITHUB_URL,
-    )
+    body(document, "The public GitHub repository is: " + GITHUB_URL)
 
     document.add_paragraph("2. System Requirements", style="Heading 1")
-    bullet(document, "Python 3.12 was used for the reported run.")
-    bullet(document, "A standard laptop CPU is sufficient; no GPU is required.")
-    bullet(document, "Approximately 2 GB of free disk space for the environment, dataset, and results.")
-    bullet(document, "Windows, Linux, or macOS with a shell capable of running Python.")
-    bullet(document, "Git and a GitHub account to publish the repository.")
+    bullet(document, "Python 3.12 was used for the reported experiments.")
+    bullet(document, "A CPU is sufficient; no GPU is required.")
+    bullet(document, "Approximately 2 GB of free disk space is recommended.")
+    bullet(document, "Windows, Linux, or macOS with Python and PowerShell or a Unix shell.")
+    bullet(document, "Git and a GitHub account are required for publication.")
 
     document.add_paragraph("3. Dataset Placement", style="Heading 1")
     body(
         document,
         "Download MIT-BIH from PhysioNet and identify the directory that directly "
         "contains RECORDS, 48 .hea files, .dat waveform files, and .atr annotation "
-        "files. Do not point the program at an individual record. Original data are "
-        "ignored by Git and should not be committed.",
+        "files. Do not point the pipeline at an individual recording. Original "
+        "ECG data are ignored by Git and should not be committed.",
     )
     paragraph = document.add_paragraph()
     monospace(paragraph, "mitdb-1.0.0/mit-bih-arrhythmia-database-1.0.0/")
@@ -775,15 +915,14 @@ def build_code_documentation() -> Path:
     )
     body(
         document,
-        "On Linux or macOS, activate the environment with source .venv/bin/activate "
-        "before installing the same pinned requirements.",
+        "On Linux or macOS, replace the executable path with .venv/bin/python.",
     )
 
     document.add_paragraph("5. Running the Pipeline", style="Heading 1")
     body(
         document,
-        "Run the full experiment from the repository root. Replace the example data "
-        "path if the archive is located elsewhere.",
+        "Run from the repository root. Replace the example data path if the "
+        "archive is extracted elsewhere.",
     )
     add_code_block(
         document,
@@ -792,57 +931,57 @@ def build_code_documentation() -> Path:
     )
     body(
         document,
-        "The full run on the development computer completed feature extraction and "
-        "modeling in approximately one minute after dependencies had been installed.",
-    )
-    body(
-        document,
-        "A 12-record smoke test checks that the environment works without running "
-        "the complete experiment.",
-    )
-    add_code_block(
-        document,
-        ".venv\\Scripts\\python.exe scripts\\run_pipeline.py "
-        "--data-dir \"mitdb-1.0.0\\mit-bih-arrhythmia-database-1.0.0\" "
-        "--max-records 12 --results-dir results\\smoke "
-        "--figures-dir figures\\smoke --skip-peak-evaluation",
+        "A full run extracts features and evaluates five models with nested "
+        "grouped cross-validation. On the development computer it completes in "
+        "several minutes after dependencies are installed.",
     )
 
+    document.add_page_break()
     document.add_paragraph("6. Repository Structure", style="Heading 1")
     add_code_block(
         document,
-        "scripts/run_pipeline.py             End-to-end entry point\n"
-        "src/mitbih_arrhythmia/dataset.py    WFDB discovery and loading\n"
-        "src/mitbih_arrhythmia/features.py   Filtering, segmentation, features\n"
-        "src/mitbih_arrhythmia/modeling.py   Splitting, models, metrics\n"
-        "src/mitbih_arrhythmia/visualization.py  Signal and cohort figures\n"
-        "tests/test_labels.py                Label and subject-group checks\n"
-        "figures/                            Generated report figures\n"
-        "results/                            Generated metrics and predictions",
+        "scripts/run_pipeline.py                  End-to-end entry point\n"
+        "scripts/make_pipeline_diagram.py         Methodology figure builder\n"
+        "src/mitbih_arrhythmia/dataset.py         WFDB discovery and loading\n"
+        "src/mitbih_arrhythmia/features.py        Filtering and feature extraction\n"
+        "src/mitbih_arrhythmia/modeling.py        Nested grouped CV and metrics\n"
+        "src/mitbih_arrhythmia/visualization.py   Signal and cohort figures\n"
+        "tests/test_labels.py                     Annotation mapping tests\n"
+        "tests/test_features.py                   Feature engineering tests\n"
+        "report/build_reports.py                  DOCX report builder\n"
+        "figures/                                Generated report figures\n"
+        "results/                                Generated metrics and predictions",
     )
 
     document.add_paragraph("7. Methodological Safeguards", style="Heading 1")
     bullet(
         document,
-        "Records belonging to the same subject remain in one partition. Records 201 "
-        "and 202 share a single subject identifier.",
-        "Subject isolation. ",
+        "All beats from one subject remain in the same outer and inner fold. "
+        "Records 201 and 202 share one subject identifier.",
+        "Patient isolation. ",
     )
     bullet(
         document,
-        "Imputation, scaling, random oversampling, and model fitting are performed "
-        "on training data only.",
+        "Missing-value imputation, scaling, class weighting, and model fitting "
+        "are learned from training partitions only.",
         "No training leakage. ",
     )
     bullet(
         document,
-        "Validation subjects select the model and threshold. Test subjects are "
-        "evaluated after those choices are fixed.",
-        "Validation-only tuning. ",
+        "Each outer fold selects its abnormal threshold on four inner patient "
+        "folds. Outer-fold subjects are used only for scoring.",
+        "Nested threshold selection. ",
     )
     bullet(
         document,
-        "Every random operation uses a fixed seed where applicable.",
+        "Record-relative features and the median template use unlabeled signals "
+        "from one recording only. They are offline, within-recording transforms.",
+        "Unlabeled patient adaptation. ",
+    )
+    bullet(
+        document,
+        "Random states are fixed for cross-validation and extremely randomized "
+        "trees.",
         "Reproducibility. ",
     )
 
@@ -851,46 +990,56 @@ def build_code_documentation() -> Path:
         document,
         ["File", "Purpose"],
         [
-            ["metrics_validation.csv", "Validation comparison of four models"],
-            ["metrics_test.csv", "Final held-out classification metrics"],
-            ["test_metrics_by_record.csv", "Record-level error analysis"],
-            ["threshold_selection.csv", "Validation threshold search"],
-            ["r_peak_evaluation.csv", "R-peak results for each recording"],
-            ["feature_importance.csv", "Random-forest feature ranking"],
-            ["summary.json", "Machine-readable experiment summary"],
-            ["figures/*.png", "Signal, performance, and diagnostic plots"],
+            ["metrics_cv_models.csv", "Nested grouped CV comparison of five models"],
+            ["selected_fold_metrics.csv", "Threshold and scores for each outer fold"],
+            ["cv_fold_metrics.csv", "Outer-fold metrics for all models"],
+            ["cv_metrics_by_record.csv", "Record-level selected-model performance"],
+            ["summary.json", "Complete machine-readable experiment summary"],
+            ["feature_importance.csv", "Final extremely randomized-tree ranking"],
+            ["threshold_selection.csv", "Pooled out-of-fold threshold grid"],
+            ["r_peak_evaluation.csv", "R-peak sensitivity, PPV, and F1 by record"],
+            ["figures/*.png", "Signal, model, ROC/PR, confusion, threshold, importance"],
         ],
     )
 
-    document.add_paragraph("9. Troubleshooting", style="Heading 1")
+    document.add_paragraph("9. Reported Result Summary", style="Heading 1")
+    cv = summary["cross_validation"]
+    body(
+        document,
+        f"The selected model is {summary['selected_model']}. Primary nested-CV "
+        f"results are accuracy {f3(cv['accuracy'])}, macro-F1 "
+        f"{f3(cv['macro_f1'])}, abnormal precision "
+        f"{f3(cv['abnormal_precision'])}, abnormal recall "
+        f"{f3(cv['abnormal_recall'])}, normal false-positive rate "
+        f"{pct(cv['false_positive_rate'])}, ROC-AUC {f3(cv['roc_auc'])}, and "
+        f"PR-AUC {f3(cv['pr_auc'])}.",
+    )
+
+    document.add_paragraph("10. Troubleshooting", style="Heading 1")
     bullet(
         document,
-        "Confirm that --data-dir contains RECORDS directly. A parent download "
-        "folder or an x_mitdb directory is not sufficient unless auto-discovery can "
-        "locate the standard record folder below it.",
+        "Confirm that --data-dir contains RECORDS directly, or points to a parent "
+        "from which the standard record folder can be discovered.",
         "Data directory not found. ",
     )
     bullet(
         document,
-        "Run pip install -r requirements.txt with the same Python executable that "
-        "will run scripts/run_pipeline.py.",
+        "Run pip install -r requirements.txt with the same Python executable used "
+        "to launch scripts/run_pipeline.py.",
         "Missing package. ",
     )
     bullet(
         document,
-        "The first Matplotlib run may display a warning when it cannot write a font "
-        "cache in a restricted home directory. Figure generation still proceeds if "
-        "the PNG files are created.",
+        "A restricted home directory may produce a Matplotlib font-cache warning. "
+        "Figure generation continues when PNG files are created.",
         "Matplotlib cache warning. ",
     )
-
-    document.add_paragraph("10. Known Limitations", style="Heading 1")
-    body(
+    bullet(
         document,
-        "The current classifier uses one deterministic subject split and an offline "
-        "beat window. It is a course project baseline, not a clinical device. The "
-        "test precision indicates substantial false-positive risk on unseen "
-        "patients, and external ECG cohorts have not yet been evaluated.",
+        "The pipeline is an offline analysis. A future online system should "
+        "replace whole-record statistics with causal running estimates or a "
+        "confirmed patient baseline.",
+        "Real-time deployment. ",
     )
 
     output = REPORT_DIR / "BMSP_Code_Documentation.docx"
@@ -907,6 +1056,10 @@ def monospace(paragraph, text: str) -> None:
 def add_code_block(document: Document, text: str) -> None:
     table = document.add_table(rows=1, cols=1)
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    row_properties = table.rows[0]._tr.get_or_add_trPr()
+    cant_split = OxmlElement("w:cantSplit")
+    cant_split.set(qn("w:val"), "true")
+    row_properties.append(cant_split)
     cell = table.cell(0, 0)
     set_cell_borders(cell, color="BFC9D2", size="6")
     set_cell_margins(cell, top=90, start=110, bottom=90, end=110)
@@ -926,12 +1079,12 @@ def add_code_block(document: Document, text: str) -> None:
 def main() -> None:
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     summary = json.loads((RESULTS_DIR / "summary.json").read_text(encoding="utf-8"))
-    report = build_course_report(summary)
-    code_documentation = build_code_documentation()
+    models = pd.read_csv(RESULTS_DIR / "metrics_cv_models.csv")
+    report = build_course_report(summary, models)
+    code_documentation = build_code_documentation(summary)
     print(report)
     print(code_documentation)
 
 
 if __name__ == "__main__":
     main()
-

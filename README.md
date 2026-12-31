@@ -1,16 +1,19 @@
-# Beat-Level Arrhythmia Detection on MIT-BIH ECG
+# Patient-Robust MIT-BIH Arrhythmia Detection
 
-This repository contains the reproducible code and experimental results for a
-Biomedical Signal Processing course project. The project studies whether
-interpretable beat-level features can separate normal from abnormal heartbeats
-when training and testing are separated by subject.
+This repository contains a reproducible Biomedical Signal Processing course
+project on the MIT-BIH Arrhythmia Database. The project investigates how
+patient-level normalization, beat-template similarity, record-relative
+features, and grouped cross-validation affect normal-versus-abnormal heartbeat
+classification across unseen patients.
+
+Public repository:
+<https://github.com/Z-xiyou/bmsp-mitbih-arrhythmia.git>
 
 ## Research question
 
-After 0.5–40 Hz filtering, record-wise robust normalization, beat segmentation,
-and interpretable feature extraction, how well does a class-imbalance-aware
-classifier distinguish normal from abnormal MIT-BIH heartbeats when the test
-subjects were not seen during training?
+Can interpretable ECG features distinguish normal from abnormal heartbeats
+while controlling false alarms across different patients, without allowing the
+same patient to appear in both training and evaluation?
 
 ## Dataset
 
@@ -18,11 +21,11 @@ The MIT-BIH Arrhythmia Database is available from PhysioNet:
 
 <https://physionet.org/content/mitdb/1.0.0/>
 
-The project uses all 48 half-hour two-lead records. The directory supplied to
-`--data-dir` must contain `RECORDS`, `.hea`, `.dat`, and `.atr` files directly.
-Original ECG files are not redistributed in this repository.
+The project uses all 48 half-hour two-lead records from 47 subjects. The
+directory supplied to `--data-dir` must directly contain `RECORDS`, `.hea`,
+`.dat`, and `.atr` files. Original ECG files are not redistributed here.
 
-Beat annotations are mapped to standard AAMI superclasses:
+Beat annotations are mapped to AAMI-style superclasses:
 
 | AAMI group | MIT-BIH symbols | Binary label |
 |---|---|---|
@@ -33,33 +36,38 @@ Beat annotations are mapped to standard AAMI superclasses:
 | Q | `/`, `f`, `Q` | Abnormal |
 
 Rhythm, signal-quality, and non-beat markers are excluded. Records 201 and 202
-are treated as two recordings from the same subject; all other records are
-treated as one subject each.
+are treated as two recordings from the same subject.
 
 ## Processing pipeline
 
-1. Load both ECG leads and cardiologist annotations with WFDB.
-2. Apply a fourth-order 0.5–40 Hz zero-phase Butterworth band-pass filter.
-3. Normalize each lead with its record-level median and median absolute
-   deviation. This removes amplitude and offset differences between patients
-   without using labels.
-4. Segment each annotated beat from 0.35 s before to 0.55 s after its reference
-   annotation.
-5. Extract 60 engineered features (67 table columns including metadata):
-   - amplitude, dispersion, skewness, kurtosis, energy, derivative energy, and
-     zero-crossing features from each lead;
-   - band power and relative power in 0.5–5, 5–15, and 15–40 Hz bands;
-   - four-level Daubechies-4 wavelet energies;
-   - spectral entropy;
-   - previous/next RR intervals, local RR mean and variability, and RR ratios.
-6. Split data by subject into 32 training, 7 validation, and 8 test subjects.
-7. Compare a majority baseline, unweighted logistic regression, balanced
-   logistic regression, and random forest with random oversampling.
-8. Select the model using validation macro-F1, select the abnormal-probability
-   threshold using validation data only, refit on training plus validation, and
-   evaluate once on the held-out test subjects.
-9. Separately evaluate an energy-based Pan-Tompkins-inspired R-peak detector
-   against the reference annotations.
+1. Load both ECG leads and reference beat annotations with WFDB.
+2. Apply a fourth-order 0.5-40 Hz zero-phase Butterworth band-pass filter.
+3. Normalize each lead using its own recording-level median and median absolute
+   deviation.
+4. Cut each annotated beat from 0.35 s before to 0.55 s after its anchor,
+   giving 324 samples per lead at 360 Hz.
+5. Extract 66 absolute features:
+   - 28 waveform statistics across two leads;
+   - 14 spectral power and relative band-power features;
+   - 10 Daubechies-4 wavelet-energy features;
+   - 2 spectral-entropy features;
+   - 6 RR-interval context features;
+   - 6 beat-template similarity features: correlation, RMSE, and MAE.
+6. Compute 66 record-relative features. Each feature is centered by its
+   within-recording median and scaled by `1.4826 * MAD`. This is an offline,
+   unlabeled, within-recording transformation.
+7. Use the combined 132 features in a candidate comparison: majority baseline,
+   balanced logistic regression, histogram gradient boosting, balanced
+   extremely randomized trees, and unweighted extremely randomized trees.
+8. Evaluate every candidate with nested stratified grouped five-fold
+   cross-validation. Each outer fold uses four inner patient-grouped folds to
+   select an abnormal-probability threshold by macro-F1; the outer fold is used
+   only for scoring.
+9. Select the model by cross-validated macro-F1, then refit the selected model
+   on all beats for deployment. The per-fold thresholds and pooled threshold
+   are saved for inspection.
+10. Evaluate an auxiliary energy-based R-peak detector against reference
+    annotations.
 
 ## Setup
 
@@ -72,24 +80,16 @@ python -m venv .venv
 
 ## Run
 
-The path below matches the local downloaded archive used for the reported run.
-Replace it with the folder containing `RECORDS` on another machine.
+The path below matches the downloaded archive used for the reported run.
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\run_pipeline.py `
   --data-dir "mitdb-1.0.0\mit-bih-arrhythmia-database-1.0.0"
 ```
 
-For a quick smoke test:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\run_pipeline.py `
-  --data-dir "mitdb-1.0.0\mit-bih-arrhythmia-database-1.0.0" `
-  --max-records 12 `
-  --results-dir "results\smoke" `
-  --figures-dir "figures\smoke" `
-  --skip-peak-evaluation
-```
+The experiment writes results to `results/` and figures to `figures/`. A full
+run includes feature extraction and nested grouped cross-validation for five
+candidate models.
 
 Run the unit tests with:
 
@@ -100,55 +100,97 @@ $env:PYTHONPATH = "src"
 
 ## Results
 
-The full pipeline extracted 109,343 labelled beats. The subject-isolated test
-partition contained 18,473 beats from 8 subjects.
+The dataset contains 109,443 mapped beats: 90,586 normal and 18,857 abnormal.
+The selected model is an unweighted extremely randomized forest using all 132
+raw and record-relative features.
 
-The selected classifier was a random forest trained with random oversampling.
-The abnormal-probability threshold selected on validation data was 0.395.
+Primary results are from nested stratified grouped cross-validation. Each outer
+fold uses a threshold selected only from its inner folds.
 
-| Metric | Validation | Subject-isolated test |
-|---|---:|---:|
-| Macro-F1 | 0.940 | 0.692 |
-| Balanced accuracy | 0.916 | 0.915 |
-| Abnormal precision | 0.987 | 0.302 |
-| Abnormal recall | 0.835 | 0.972 |
-| Abnormal F1 | 0.904 | 0.461 |
-| ROC-AUC | 0.978 | 0.963 |
-| PR-AUC | 0.962 | 0.640 |
+| Metric | Nested grouped CV |
+|---|---:|
+| Accuracy | 0.901 |
+| Balanced accuracy | 0.795 |
+| Macro-F1 | 0.814 |
+| Abnormal precision | 0.752 |
+| Abnormal recall | 0.632 |
+| Abnormal F1 | 0.687 |
+| F0.5 | 0.725 |
+| Specificity | 0.957 |
+| False-positive rate | 4.34% |
+| ROC-AUC | 0.903 |
+| PR-AUC | 0.780 |
 
-The energy-based R-peak detector achieved mean sensitivity 0.906, mean positive
-predictive value 0.996, and mean F1 0.946 across the 48 records using a 100 ms
+Confusion counts are 11,926 true positive, 3,927 false positive, 6,931 false
+negative, and 86,659 true negative beats.
+
+When a single pooled out-of-fold threshold of 0.435 is used, the operating point
+has abnormal precision 0.794, abnormal recall 0.612, false-positive rate 3.31%,
+and macro-F1 0.818. This pooled operating point is slightly optimistic because
+the threshold and pooled predictions use the same out-of-fold predictions.
+
+### Model comparison
+
+| Model | Macro-F1 | Abnormal precision | Abnormal recall | False-positive rate |
+|---|---:|---:|---:|---:|
+| Extremely randomized trees, unweighted | **0.814** | **0.752** | 0.632 | **4.34%** |
+| Extremely randomized trees, balanced | 0.814 | 0.745 | **0.638** | 4.54% |
+| Histogram gradient boosting | 0.788 | 0.648 | 0.648 | 7.32% |
+| Balanced logistic regression | 0.745 | 0.619 | 0.532 | 6.83% |
+| Majority baseline | 0.453 | 0.000 | 0.000 | 0.00% |
+
+The auxiliary R-peak detector achieved mean sensitivity 0.906, mean positive
+predictive value 0.996, and mean F1 0.946 across 48 records using a 100 ms
 matching tolerance.
 
-## Interpretation and limitations
+## Interpretation
 
-- Record-wise robust normalization improved the held-out ROC-AUC and PR-AUC,
-  indicating better separation of abnormal beats, but the validation-selected
-  threshold transferred to a much more conservative abnormal prevalence in the
-  test subjects.
-- The high test recall and low test precision show that the model tends to flag
-  unusual normal morphologies as abnormal across unseen patients. Subject-level
-  morphology variation remains a major source of false positives.
-- The binary target groups supraventricular, ventricular, fusion, and paced
-  beats together. These abnormalities have different mechanisms and may warrant
-  separate classes in future work.
-- Features use complete offline beat windows. The pipeline is not a causal
-  real-time monitor.
-- Random oversampling is applied only to training data. Validation data are
-  used for model and threshold selection; test labels are used only for the
-  final evaluation.
+- The revised pipeline substantially reduces normal-beat false alarms relative
+  to the initial random-oversampling baseline. Abnormal precision is 0.752 and
+  the normal false-positive rate is 4.34%.
+- The gain comes with a lower abnormal recall than an aggressive screening
+  threshold: 63.2% of abnormal beats are detected under the nested-CV operating
+  points. This is an explicit precision-recall trade-off.
+- Performance still varies across patients. Fold-level macro-F1 ranges from
+  0.669 to 0.948, and difficult recordings remain concentrated sources of
+  false positives or missed beats.
+- Record-relative and template features require the full recording to compute
+  recording-level statistics. The method is therefore an offline batch
+  analysis rather than a strictly causal real-time detector.
+- The binary target merges supraventricular, ventricular, fusion, and paced
+  beats. Future work can evaluate AAMI multiclass prediction, patient-specific
+  calibration, and external ECG cohorts.
 
-## Output files
+## Repository structure
 
-The pipeline writes:
+```text
+scripts/run_pipeline.py                    End-to-end entry point
+src/mitbih_arrhythmia/dataset.py           WFDB discovery and loading
+src/mitbih_arrhythmia/features.py          Filtering, segmentation, features
+src/mitbih_arrhythmia/modeling.py          Nested grouped CV and metrics
+src/mitbih_arrhythmia/visualization.py     Signal and cohort figures
+tests/test_labels.py                       Annotation mapping checks
+tests/test_features.py                     Feature engineering checks
+report/                                   Word and PDF deliverables
+results/                                  Metrics and cross-validation outputs
+figures/                                  Generated figures
+```
 
-- `feature_table.csv.gz`: one feature row per annotated beat.
-- `metrics_validation.csv`: validation comparison of all models.
-- `metrics_test.csv`: final held-out metrics.
-- `test_metrics_by_record.csv`: test metrics for each recording.
-- `threshold_selection.csv`: validation threshold search.
-- `r_peak_evaluation.csv`: R-peak performance by record.
-- `feature_importance.csv`: random-forest feature importance.
-- `figures/`: signal, class distribution, model comparison, confusion matrix,
-  ROC/PR curves, threshold selection, and feature-importance plots.
+## Generated outputs
+
+- `metrics_cv_models.csv`: nested-CV comparison of all candidate models.
+- `selected_fold_metrics.csv`: outer-fold results for the selected model.
+- `cv_metrics_by_record.csv`: record-level precision, recall, specificity, and errors.
+- `summary.json`: complete machine-readable experiment summary.
+- `feature_importance.csv`: final extremely randomized-tree feature ranking.
+- `threshold_selection.csv`: pooled out-of-fold threshold analysis.
+- `r_peak_evaluation.csv`: R-peak performance by recording.
+- `cv_predictions.csv`: out-of-fold probabilities and predictions, ignored by Git.
+
+## References
+
+1. Moody, G. B., and R. G. Mark. 2001. The impact of the MIT-BIH Arrhythmia Database. *IEEE Engineering in Medicine and Biology Magazine* 20 (3): 45-50.
+2. Goldberger, A. L., et al. 2000. PhysioBank, PhysioToolkit, and PhysioNet. *Circulation* 101 (23): e215-e220.
+3. Pan, J., and W. J. Tompkins. 1985. A Real-Time QRS Detection Algorithm. *IEEE Transactions on Biomedical Engineering* 32 (3): 230-236.
+4. Geurts, P., E. Ernst, and L. Wehenkel. 2006. Extremely Randomized Trees. *Machine Learning* 63: 3-42.
 
